@@ -19,12 +19,41 @@ import {ActivatedRoute} from '@angular/router';import {ApiService} from './api.s
       <h3>{{editingId !== null ? 'Edit' : 'New'}} {{singular}}</h3>
       <p class="muted">Related record IDs must already exist.</p>
 
-      <div class="form-grid">
-        <label *ngFor="let f of fields">
-          <span>{{f.label}}</span>
-          <input [(ngModel)]="form[f.key]" [placeholder]="f.label">
-        </label>
-      </div>
+     <div class="form-grid">
+  <label *ngFor="let f of fields">
+    <span>{{f.label}}</span>
+
+    <ng-container *ngIf="resource === 'leave-requests' && f.key === 'employeeId'; else checkLeaveType">
+      <select [(ngModel)]="form[f.key]" [name]="f.key" required>
+        <option value="">Select employee</option>
+        <option *ngFor="let emp of employees" [ngValue]="emp.employeeId">
+          {{emp.employeeCode}} - {{emp.firstName}} {{emp.lastName}}
+        </option>
+      </select>
+    </ng-container>
+
+    <ng-template #checkLeaveType>
+      <ng-container *ngIf="resource === 'leave-requests' && f.key === 'leaveTypeId'; else normalInput">
+        <select [(ngModel)]="form[f.key]" [name]="f.key" required>
+          <option value="">Select leave type</option>
+          <option *ngFor="let lt of leaveTypes" [ngValue]="lt.leaveTypeId">
+            {{lt.leaveCode}} - {{lt.leaveName}}
+          </option>
+        </select>
+      </ng-container>
+    </ng-template>
+
+    <ng-template #normalInput>
+      <input
+        [(ngModel)]="form[f.key]"
+        [name]="f.key"
+        [type]="f.key === 'email' ? 'email' : (f.key.toLowerCase().includes('date') ? 'date' : 'text')"
+        [placeholder]="f.label"
+        [required]="isRequired(f.key)"
+        [pattern]="f.key === 'email' ? '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$' : '.*'">
+    </ng-template>
+  </label>
+</div>
 
       <div class="actions">
         <button class="primary" (click)="save()">
@@ -89,15 +118,28 @@ import {ActivatedRoute} from '@angular/router';import {ApiService} from './api.s
   `
 })
 export class RecordsComponent implements OnInit {
- private route=inject(ActivatedRoute);private api=inject(ApiService);resource='';title='Records';singular='record';rows:any[]=[];columns:string[]=[];fields:any[]=[];showForm=false;form:Record<string,any>={};message='';error='';editingId:number|null=null;
- ngOnInit(){this.route.paramMap.subscribe(p=>{this.resource=p.get('resource')||'';this.configure();this.load();});}
+ private route=inject(ActivatedRoute);private api=inject(ApiService);resource: string = '';;title='Records';singular='record';rows:any[]=[];columns:string[]=[];fields:any[]=[];showForm=false;form:Record<string,any>={};message='';error='';editingId:number|null=null;
+ employees: any[] = [];
+ leaveTypes: any[] = [];
+ ngOnInit(){
+  this.route.paramMap.subscribe(p=>{
+    this.resource=p.get('resource')||'';
+    this.configure();
+    this.load();
+
+    if(this.resource === 'leave-requests'){
+      this.loadDropdowns();
+    }
+  });
+}
  configure(){const m:any={
  departments:{title:'Departments',singular:'department',columns:['departmentId','departmentCode','departmentName','location','active'],fields:[['departmentCode','Department code'],['departmentName','Department name'],['location','Location']]},
  employees:{title:'Employees',singular:'employee',columns:['employeeId','employeeCode','firstName','lastName','email','designation','status'],fields:[['employeeCode','Employee code'],['firstName','First name'],['lastName','Last name'],['email','Email'],['phone','Phone'],['designation','Designation'],['joiningDate','Joining date YYYY-MM-DD'],['departmentId','Department ID']]},
  'leave-types':{title:'Leave Types',singular:'leave type',columns:['leaveTypeId','leaveCode','leaveName','annualQuota','active'],fields:[['leaveCode','Leave code'],['leaveName','Leave name'],['annualQuota','Annual quota'],['description','Description']]},
  'leave-requests':{title:'Leave Requests',singular:'leave request',columns:['leaveRequestId','employee.employeeId','leaveType.leaveTypeId','fromDate','toDate','totalDays','status'],fields:[['employeeId','Employee ID'],['leaveTypeId','Leave type ID'],['fromDate','From date YYYY-MM-DD'],['toDate','To date YYYY-MM-DD'],['totalDays','Total days'],['reason','Reason']]},
  attendance:{title:'Attendance',singular:'attendance record',columns:['attendanceId','employee.employeeId','attendanceDate','checkIn','checkOut','attendanceStatus'],fields:[['employeeId','Employee ID'],['attendanceDate','Date YYYY-MM-DD'],['checkIn','Check-in HH:mm:ss'],['checkOut','Check-out HH:mm:ss'],['attendanceStatus','Status'],['remarks','Remarks']]}}
- const x=m[this.resource];if(!x){this.title='Unknown resource';return;}this.title=x.title;this.singular=x.singular;this.columns=x.columns;this.fields=x.fields.map((a:any)=>({key:a[0],label:a[1]}));}
+ const x=m[this.resource];if(!x){this.title='Unknown resource';return;}this.title=x.title;this.singular=x.singular;this.columns=x.columns;this.fields=x.fields.map((a:any)=>({key:a[0],label:a[1]}));
+console.log('Configured fields:', this.fields);}
  load(){this.error='';this.api.list(this.resource).subscribe({next:v=>this.rows=v,error:()=>this.error='Unable to load. Check backend and database.'});}
  display(row:any,key:string){if(key==='employee.employeeId')return row.employee?.employeeId??'—';if(key==='leaveType.leaveTypeId')return row.leaveType?.leaveTypeId??'—';return key.split('.').reduce((v,k)=>v?.[k],row)??'—';}
  edit(row:any) {
@@ -139,8 +181,97 @@ cancelEdit() {
   this.message = '';
 }
  save() {
-  const p: any = {};
+  if (this.resource === 'employees') {
+  const requiredFields = [
+    'employeeCode',
+    'firstName',
+    'lastName',
+    'email',
+    'designation',
+    'joiningDate',
+    'departmentId'
+  ];
 
+  for (const key of requiredFields) {
+    if (!this.form[key] || !String(this.form[key]).trim()) {
+      this.message = 'Please fill in all required fields.';
+      return;
+    }
+  }
+
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  if (!emailPattern.test(this.form['email'])) {
+    this.message = 'Please enter a valid email address.';
+    return;
+  }
+}
+if (this.resource === 'departments') {
+  const requiredFields = [
+    'departmentCode',
+    'departmentName',
+    'location'
+  ];
+
+  for (const key of requiredFields) {
+    if (!this.form[key] || !String(this.form[key]).trim()) {
+      this.message = 'Please fill in all required department fields.';
+      return;
+    }
+  }
+}
+if (this.resource === 'leave-types') {
+  const requiredFields = [
+    'leaveCode',
+    'leaveName',
+    'annualQuota'
+  ];
+
+  for (const key of requiredFields) {
+    if (
+      this.form[key] === undefined ||
+      this.form[key] === null ||
+      String(this.form[key]).trim() === ''
+    ) {
+      this.message = 'Please fill in all required leave type fields.';
+      return;
+    }
+  }
+
+  if (Number(this.form.annualQuota) <= 0) {
+    this.message = 'Annual quota must be greater than zero.';
+    return;
+  }
+}
+  const p: any = {};
+  if (this.resource === 'leave-requests') {
+  if (this.form.fromDate > this.form.toDate) {
+    this.message = 'From date cannot be later than To date.';
+    return;
+  }
+
+  if (Number(this.form.totalDays) <= 0) {
+    this.message = 'Total days must be greater than zero.';
+    return;
+  }
+}
+
+if (this.resource === 'attendance') {
+  const requiredFields = [
+    'employeeId',
+    'attendanceDate',
+    'checkIn',
+    'checkOut',
+    'attendanceStatus'
+  ];
+
+  for (const key of requiredFields) {
+    if (!this.form[key] || !String(this.form[key]).trim()) {
+      this.message = 'Please fill in all required attendance fields.';
+      return;
+    }
+  }
+}
   for (const [k, v] of Object.entries(this.form)) {
     if (v !== '' && v !== undefined) {
       if (k === 'departmentId') {
@@ -217,6 +348,28 @@ reject(row: any) {
     error: () => {
       this.error = 'Failed to reject leave request.';
     }
+  });
+}
+isRequired(key: string): boolean {
+  const optionalFields = ['phone', 'description', 'remarks'];
+
+  return !optionalFields.includes(key);
+}
+loadDropdowns(){
+  this.api.list('employees').subscribe({
+    next: v => {
+  this.employees = v;
+  console.log('Employees loaded:', v);
+},
+    error: () => this.error = 'Unable to load employees.'
+  });
+
+  this.api.list('leave-types').subscribe({
+    next: v => {
+  this.leaveTypes = v;
+  console.log('Leave types loaded:', v);
+},
+    error: () => this.error = 'Unable to load leave types.'
   });
 }
 }
